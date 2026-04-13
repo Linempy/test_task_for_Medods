@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -28,9 +29,11 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, err := h.usecase.Create(r.Context(), taskusecase.CreateInput{
-		Title:       req.Title,
-		Description: req.Description,
-		Status:      req.Status,
+		Title:         req.Title,
+		Description:   req.Description,
+		Status:        req.Status,
+		ScheduledDate: req.ScheduledDate,
+		RepeatRule:    req.RepeatRule,
 	})
 	if err != nil {
 		writeUsecaseError(w, err)
@@ -70,9 +73,11 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated, err := h.usecase.Update(r.Context(), id, taskusecase.UpdateInput{
-		Title:       req.Title,
-		Description: req.Description,
-		Status:      req.Status,
+		Title:         req.Title,
+		Description:   req.Description,
+		Status:        req.Status,
+		ScheduledDate: req.ScheduledDate,
+		RepeatRule:    req.RepeatRule,
 	})
 	if err != nil {
 		writeUsecaseError(w, err)
@@ -97,8 +102,34 @@ func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *TaskHandler) DeleteSeries(w http.ResponseWriter, r *http.Request) {
+	id, err := getIDFromRequest(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := h.usecase.DeleteSeries(r.Context(), id); err != nil {
+		writeUsecaseError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
-	tasks, err := h.usecase.List(r.Context())
+	filterStr := r.URL.Query().Get("filter")
+	if filterStr == "" {
+		filterStr = "active"
+	}
+
+	filter := taskdomain.TaskFilter(filterStr)
+	if !filter.Valid() {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid filter: %s", filterStr))
+		return
+	}
+
+	tasks, err := h.usecase.List(r.Context(), filter)
 	if err != nil {
 		writeUsecaseError(w, err)
 		return

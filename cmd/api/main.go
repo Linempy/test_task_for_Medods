@@ -60,6 +60,20 @@ func main() {
 
 	logger.Info("http server started", "addr", cfg.HTTPAddr)
 
+	generator := task.NewRecurringGenerator(taskRepo, 30*24*time.Hour)
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+
+		_ = generator.Run(context.Background())
+
+		for range ticker.C {
+			if err := generator.Run(context.Background()); err != nil {
+				logger.Error("recurring generator failed", "error", err)
+			}
+		}
+	}()
+
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		logger.Error("listen and serve", "error", err)
 		os.Exit(1)

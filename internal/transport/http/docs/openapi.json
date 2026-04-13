@@ -14,13 +14,31 @@
     {
       "name": "Tasks",
       "description": "Operations with tasks"
+    },
+    {
+      "name": "Recurring Tasks",
+      "description": "Operations with recurring tasks and series"
     }
   ],
   "paths": {
     "/api/v1/tasks": {
       "get": {
         "tags": ["Tasks"],
-        "summary": "List tasks",
+        "summary": "List tasks with filtering",
+        "description": "Returns a list of tasks. Can be filtered by status and date.",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "Filter type for tasks",
+            "schema": {
+              "type": "string",
+              "enum": ["active", "all", "templates", "today", "upcoming", "unscheduled", "overdue"],
+              "default": "active"
+            },
+            "example": "today"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Task list",
@@ -32,12 +50,14 @@
                 }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" }
         }
       },
       "post": {
         "tags": ["Tasks"],
         "summary": "Create task",
+        "description": "Creates a new task. Supports regular tasks and recurring task templates.",
         "requestBody": {
           "required": true,
           "content": {
@@ -86,6 +106,7 @@
       "put": {
         "tags": ["Tasks"],
         "summary": "Update task",
+        "description": "Updates a task. For recurring task templates, changing repeat_rule will regenerate future instances.",
         "parameters": [
           {
             "name": "id",
@@ -118,11 +139,61 @@
       "delete": {
         "tags": ["Tasks"],
         "summary": "Delete task",
+        "description": "Deletes a task. Use mode=all to delete entire recurring series.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/series": {
+      "get": {
+        "tags": ["Recurring Tasks"],
+        "summary": "Get all instances of a recurring series",
+        "description": "Returns all tasks in the same recurring series (template + all instances).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Any task ID from the series (template or instance)",
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of tasks in the series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Task" }
+                }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Recurring Tasks"],
+        "summary": "Delete entire recurring series",
+        "description": "Deletes the template task and all its instances.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Any task ID from the series (template or instance)",
             "schema": { "type": "integer", "format": "int64", "minimum": 1 }
           }
         ],
@@ -159,68 +230,200 @@
         "properties": {
           "title": {
             "type": "string",
-            "example": "Prepare release"
+            "example": "Prepare release",
+            "description": "Task title (required)"
           },
           "description": {
             "type": "string",
-            "example": "Collect release notes and check migrations"
+            "example": "Collect release notes and check migrations",
+            "description": "Task description"
           },
           "status": {
             "type": "string",
             "enum": ["new", "in_progress", "done"],
-            "example": "new"
+            "default": "new",
+            "example": "new",
+            "description": "Task status"
+          },
+          "scheduled_date": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-04-15T10:00:00Z",
+            "description": "Due date for the task (optional, but required for recurring tasks)"
+          },
+          "repeat_rule": {
+            "$ref": "#/components/schemas/RepeatRule",
+            "description": "Recurring rule (optional). If provided, creates a recurring task template"
           }
         }
       },
       "UpdateTaskRequest": {
         "type": "object",
-        "required": ["title", "status"],
         "properties": {
           "title": {
             "type": "string",
-            "example": "Prepare release"
+            "example": "Prepare release",
+            "description": "Task title"
           },
           "description": {
             "type": "string",
-            "example": "Collect release notes and check migrations"
+            "example": "Collect release notes and check migrations",
+            "description": "Task description"
           },
           "status": {
             "type": "string",
             "enum": ["new", "in_progress", "done"],
-            "example": "in_progress"
+            "example": "in_progress",
+            "description": "Task status"
+          },
+          "scheduled_date": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-04-15T10:00:00Z",
+            "description": "Due date for the task"
+          },
+          "repeat_rule": {
+            "$ref": "#/components/schemas/RepeatRule",
+            "description": "Recurring rule (null to remove recurrence)"
+          }
+        }
+      },
+      "RepeatRule": {
+        "type": "object",
+        "required": ["repeat_type"],
+        "properties": {
+          "repeat_type": {
+            "type": "string",
+            "enum": ["daily", "monthly", "specific_date", "parity"],
+            "description": "Type of recurrence",
+            "example": "daily"
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "For daily: repeat every N days",
+            "example": 2
+          },
+          "day_of_month": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "For monthly: day of month (1-30)",
+            "example": 15
+          },
+          "specific_dates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date",
+              "example": "2026-04-15"
+            },
+            "description": "For specific_date: list of dates",
+            "example": ["2026-04-15", "2026-04-22"]
+          },
+          "parity": {
+            "type": "string",
+            "enum": ["even", "odd"],
+            "description": "For parity: even or odd days of month",
+            "example": "even"
+          }
+        },
+        "examples": {
+          "daily_example": {
+            "summary": "Every 3 days",
+            "value": {
+              "repeat_type": "daily",
+              "interval": 3
+            }
+          },
+          "monthly_example": {
+            "summary": "Every 15th of month",
+            "value": {
+              "repeat_type": "monthly",
+              "day_of_month": 15
+            }
+          },
+          "specific_dates_example": {
+            "summary": "Specific dates",
+            "value": {
+              "repeat_type": "specific_date",
+              "specific_dates": ["2026-04-15", "2026-04-22", "2026-04-29"]
+            }
+          },
+          "parity_example": {
+            "summary": "Even days of month",
+            "value": {
+              "repeat_type": "parity",
+              "parity": "even"
+            }
           }
         }
       },
       "Task": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer", "format": "int64", "example": 1 },
-          "title": { "type": "string", "example": "Prepare release" },
+          "id": { 
+            "type": "integer", 
+            "format": "int64", 
+            "example": 1,
+            "description": "Unique task identifier"
+          },
+          "parent_task_id": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "example": null,
+            "description": "If set, this task is an instance of a recurring series"
+          },
+          "title": { 
+            "type": "string", 
+            "example": "Prepare release",
+            "description": "Task title"
+          },
           "description": {
             "type": "string",
-            "example": "Collect release notes and check migrations"
+            "example": "Collect release notes and check migrations",
+            "description": "Task description"
           },
           "status": {
             "type": "string",
             "enum": ["new", "in_progress", "done"],
-            "example": "new"
+            "example": "new",
+            "description": "Task status"
+          },
+          "scheduled_date": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2026-04-15T10:00:00Z",
+            "description": "Due date (null for task templates)"
           },
           "created_at": {
             "type": "string",
             "format": "date-time",
-            "example": "2026-03-24T00:00:00Z"
+            "example": "2026-03-24T00:00:00Z",
+            "description": "Creation timestamp"
           },
           "updated_at": {
             "type": "string",
             "format": "date-time",
-            "example": "2026-03-24T00:00:00Z"
+            "example": "2026-03-24T00:00:00Z",
+            "description": "Last update timestamp"
+          },
+          "repeat_rule": {
+            "$ref": "#/components/schemas/RepeatRule",
+            "description": "Recurring rule (only for template tasks)"
           }
         }
       },
       "Error": {
         "type": "object",
         "properties": {
-          "error": { "type": "string", "example": "task not found" }
+          "error": { 
+            "type": "string", 
+            "example": "task not found",
+            "description": "Error message"
+          }
         }
       }
     }
